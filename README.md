@@ -227,3 +227,10 @@ Please cite the paper in the following format if you used this code during your 
   publisher={Nature Publishing Group UK London}
 }
 ```
+
+# License
+The original code in this repository is released under the MIT License.
+Third-party components remain subject to their respective licenses.
+
+If you use this code in your research, please cite our Nature Machine
+Intelligence paper.
