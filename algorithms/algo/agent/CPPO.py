@@ -200,6 +200,8 @@ class CPPOAgent(nn.ModuleList):
             s = s.view(-1, n, d_s)
             a = a.view(-1, n, d_a)
             logp = logp.view(-1, n, d_a)    
+            if not self.discrete and d_a > 1:
+                logp = logp.sum(dim=-1, keepdim=True)
             advantages_old = advantages_old.view(-1, n, 1)
             returns = returns.view(-1, n, 1)
             value_old = value_old.view(-1, n, 1)

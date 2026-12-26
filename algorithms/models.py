@@ -422,10 +422,11 @@ class GraphConvolutionalModel(nn.Module):
             items = torch.stack(items, dim=1)
             return items
 
-    def __init__(self, logger, adj, state_dim, action_dim, n_agent, p_args):
+    def __init__(self, logger, adj, state_dim, action_dim, n_agent, p_args, use_local_state=False):
         super().__init__()
         self.logger = logger.child("p")
         self.adj = adj > 0
+        self.use_local_state = use_local_state
         # print('adj=',adj)
         self.state_dim = state_dim
         self.action_dim = action_dim
@@ -524,6 +525,9 @@ class GraphConvolutionalModel(nn.Module):
             node_preds = []
             for i in range(self.n_agent):
                 node_net = self.node_nets[i]
+                if self.use_local_state and not edge_info_of_nodes[i]:
+                    local = torch.nn.functional.pad(embedding[:, i], (0, self.edge_embed_dim - self.node_embed_dim))
+                    edge_info_of_nodes[i].append(local)
                 node_pred = node_net(edge_info_of_nodes[i], a.select(dim=1, index=i)) # dim = 2
                 node_preds.append(node_pred)
             embedding = torch.stack(node_preds, dim=1) # dim = 3

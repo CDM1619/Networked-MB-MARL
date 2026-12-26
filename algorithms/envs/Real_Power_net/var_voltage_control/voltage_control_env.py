@@ -282,6 +282,8 @@ class VoltageControl(MultiAgentEnv):
             nonzero_indices = np.nonzero(action_mask[i])[0]
             result[i, :nonzero_indices.shape[0]] = action_mask[i, nonzero_indices]      
         actions = transfer_action_real_power(a,result)
+        if self._zone_device_order is not None:
+            actions[self._zone_device_order] = actions.copy()
 
 
 
@@ -542,6 +544,21 @@ class VoltageControl(MultiAgentEnv):
         unique_values, indices = np.unique(self.neighbor_mask, axis=0, return_index=True)
         
         self.action_mask = self.neighbor_mask[np.sort(indices)]
+        self._zone_device_order = None
+        case = os.path.basename(os.path.normpath(self.data_path))
+        if self.args.mode == "decentralised" and case in ("case199_3min_final", "case322_3min_final"):
+            labels = base_net.sgen["name"].to_numpy()
+            if not np.array_equal(labels, base_net.bus["zone"].loc[base_net.sgen["bus"]].to_numpy()):
+                raise ValueError("Inconsistent device and bus zones")
+            if case == "case199_3min_final":
+                zones = dict.fromkeys(labels)
+                lookup = {z: "zone" + str(i) for i, z in enumerate(zones, 1)}
+                base_net.bus["zone"] = base_net.bus["zone"].map(lookup).fillna("zone0")
+                base_net.sgen["name"] = base_net.sgen["name"].map(lookup)
+            else:
+                order = [list(labels).index("zone" + str(i + 1)) for i in range(len(indices))]
+                self.action_mask = self.neighbor_mask[order]
+            self._zone_device_order = np.nonzero(self.action_mask)[1]
         
         print(self.action_mask)
         

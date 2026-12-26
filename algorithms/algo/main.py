@@ -146,11 +146,24 @@ class OnPolicyRunner:
             self.s_std = (s_max - s_min)/2
             
        
+    def _store_model_trajs(self, trajs):
+        if self.env_name not in ('ring', 'eight'):
+            self.model_buffer.storeTrajs(trajs)
+            return
+        for traj in trajs:
+            done = traj['d'].reshape(traj.length, -1).any(dim=1)
+            ends = (done[:-1].nonzero(as_tuple=True)[0] + 1).tolist()
+            start = 0
+            for end in ends + [traj.length]:
+                if end - start >= self.model_update_length:
+                    self.model_buffer.storeTraj(traj.getFraction(end - start, start=start))
+                start = end
+
     def run(self):
         if self.model_based and not self.load_pretrained_model:
             for _ in trange(self.n_warmup):
                 trajs = self.rollout_env()
-                self.model_buffer.storeTrajs(trajs)
+                self._store_model_trajs(trajs)
             self.updateModel(self.n_model_update_warmup) # Sample trajectories, then shorten them.
 
         for iter in trange(self.n_iter):
@@ -165,7 +178,7 @@ class OnPolicyRunner:
             trajs = self.rollout_env()  #  TO cheak: rollout n_step, maybe multi trajs
             t1=time.time()              
             if self.model_based:
-                self.model_buffer.storeTrajs(trajs)
+                self._store_model_trajs(trajs)
                 # train the environment model
                 if iter % 10 == 0:
                     self.updateModel()
@@ -209,10 +222,7 @@ class OnPolicyRunner:
             episode = []
             env = self.env_test    
             
-            if self.env_name == 'eight' or self.env_name == 'ring':
-                if i==0 and nnn == 0:
-                    env.reset()    #for figure eight env
-            elif self.env_name == "Large_city":
+            if self.env_name == "Large_city":
                 env.clear()
                 env.reset()   
             else:                           
@@ -344,6 +354,9 @@ class OnPolicyRunner:
             #traci.close()
             #sys.stdout.flush()
             
+        if self.env_name in ('ring', 'eight') and self.env_test is self.env_learn:
+            self._reset_flow_episode()
+
         returns = np.stack(returns, axis=0)
         lengths = np.stack(lengths, axis=0)
         
@@ -364,6 +377,11 @@ class OnPolicyRunner:
                 f.write("\n")
         self.logger.log(test_time=time.time()-time_t)
         return returns.mean()
+
+    def _reset_flow_episode(self):
+        self.s = self.env_learn.reset()
+        self.episode_reward = 0
+        self.episode_len = 0
 
     def rollout_env(self, length = 0):
         """
@@ -467,6 +485,8 @@ class OnPolicyRunner:
                 s1, r, d, _ = env.step(a)
 
                 
+            if self.env_name in ('ring', 'eight') and (np.any(d) or self.episode_len + 1 >= self.max_episode_len):
+                d = np.ones_like(d, dtype=bool)
             traj.store(s, a, r, s1, d, logp)
             episode_r = r
 
@@ -486,7 +506,7 @@ class OnPolicyRunner:
             
             self.episode_len += 1
             self.logger.log(interaction=None)
-            if self.episode_len == self.max_episode_len:
+            if self.env_name not in ('ring', 'eight') and self.episode_len == self.max_episode_len:
                 d = np.zeros(d.shape, dtype=np.float32)
             d = np.array(d)
             
@@ -531,24 +551,11 @@ class OnPolicyRunner:
                             trajs += traj.retrieve()
                             traj = TrajectoryBuffer(device=self.device)
 #----------------------------------------------------------------------------------------- 
-            elif self.env_name == 'eight' or self.env_name == 'ring':          
-                # if d.any() or (self.episode_len == self.max_episode_len):     
-                if self.episode_len == self.max_episode_len:                                
-                    self.logger.log(episode_reward=self.episode_reward.sum(), episode_len = self.episode_len, episode=None)
-                    try:
-                        self.episode_reward, self.episode_len = 0, 0#TODO:catch up the error
-                    except Exception as e:
-                        print('reset error!:', e)
-                        self.episode_reward, self.episode_len =  0, 0  # TODO:catch up the error
-                        if self.model_based == False:
-                            trajs += traj.retrieve()
-                            traj = TrajectoryBuffer(device=self.device)
-                if self.episode_len == self.max_episode_len:
-                    if self.model_based:
-                        trajs += traj.retrieve()
-                        traj = TrajectoryBuffer(device=self.device)
-
-
+            elif self.env_name in ('ring', 'eight'):
+                if d.any() or self.episode_len >= self.max_episode_len:
+                    self.logger.log(episode_reward=self.episode_reward.sum(),
+                                    episode_len=self.episode_len, episode=None)
+                    self._reset_flow_episode()
 
             elif self.env_name == 'PowerGrid':
             # for other_env
@@ -687,6 +694,8 @@ class OnPolicyRunner:
     
 
     def updateModel(self, n=0):
+        if self.env_name in ('ring', 'eight') and not self.model_buffer.count:
+            return
         if n <= 0:
             n = self.n_model_update
         for i_model_update in trange(n):

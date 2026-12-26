@@ -40,7 +40,8 @@ class ModelBasedAgent(nn.ModuleList):
         self.device = device
         self.lr_p = agent_args.lr_p
         self.p_args = agent_args.p_args
-        self.ps = GraphConvolutionalModel(self.logger, self.adj, self.observation_dim, self.action_dim, self.n_agent, self.p_args).to(self.device)
+        self.ps = GraphConvolutionalModel(self.logger, self.adj, self.observation_dim, self.action_dim, self.n_agent, self.p_args,
+                                        use_local_state=self.env_name in ("Real_Power", "Pandemic")).to(self.device)
         self.optimizer_p = Adam(self.ps.parameters(), lr=self.lr)
 
 
